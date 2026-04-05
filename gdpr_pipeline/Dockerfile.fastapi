@@ -1,0 +1,48 @@
+FROM python:3.10-slim
+
+WORKDIR /app
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential curl gcc g++ && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+# Step 1: pysqlite3 before chromadb
+RUN pip install --no-cache-dir pysqlite3-binary==0.5.2
+
+# Step 2: numpy
+RUN pip install --no-cache-dir numpy==1.24.4
+
+# Step 3: torch CPU-only (replaces onnxruntime as inference backend)
+RUN pip install --no-cache-dir \
+    torch==2.0.1+cpu \
+    --extra-index-url https://download.pytorch.org/whl/cpu
+
+# Step 4: tokenizers + huggingface + transformers
+RUN pip install --no-cache-dir \
+    tokenizers==0.14.1 \
+    huggingface-hub==0.17.3 \
+    transformers==4.34.0
+
+# Step 5: sentence-transformers (will use torch, not onnxruntime)
+RUN pip install --no-cache-dir sentence-transformers==2.2.2
+
+# Step 6: chromadb — now onnxruntime is NOT present so chroma
+# uses sentence-transformers directly via torch
+RUN pip install --no-cache-dir chromadb==0.4.15
+
+# Step 7: rest of the stack
+RUN pip install --no-cache-dir \
+    python-dotenv==1.0.0 \
+    pandas==2.0.3 \
+    psycopg2-binary==2.9.7 \
+    "SQLAlchemy==1.4.49" \
+    fastapi==0.103.2 \
+    "uvicorn[standard]==0.23.2" \
+    httpx==0.25.0
+
+COPY fastapi_app/ ./fastapi_app/
+
+EXPOSE 8000
+CMD ["uvicorn", "fastapi_app.main:app", "--host", "0.0.0.0", "--port", "8000"]

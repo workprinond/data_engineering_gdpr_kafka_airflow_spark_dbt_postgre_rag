@@ -1,0 +1,45 @@
+# ── Core ──────────────────────────────────────────────────────────────────────
+python-dotenv==1.0.0
+pandas==2.0.3
+numpy==1.24.4
+
+# ── Kafka ─────────────────────────────────────────────────────────────────────
+kafka-python==2.0.2
+
+# ── Spark ─────────────────────────────────────────────────────────────────────
+pyspark==3.4.1
+
+# ── Postgres ──────────────────────────────────────────────────────────────────
+psycopg2-binary==2.9.7
+SQLAlchemy==1.4.49
+
+# ── dbt ───────────────────────────────────────────────────────────────────────
+dbt-core==1.6.6
+dbt-postgres==1.6.6
+
+# ── ChromaDB + Embeddings ─────────────────────────────────────────────────────
+# pysqlite3-binary must be installed BEFORE chromadb
+pysqlite3-binary==0.5.2
+chromadb==0.4.15
+sentence-transformers==2.2.2
+tokenizers==0.14.1
+huggingface-hub==0.17.3
+transformers==4.34.0
+onnxruntime==1.16.3
+
+# ── FastAPI ───────────────────────────────────────────────────────────────────
+fastapi==0.103.2
+uvicorn==0.23.2
+httpx==0.25.0          # for async requests inside FastAPI
+
+# ── Airflow (install separately — see note below) ─────────────────────────────
+# Do NOT pip install airflow from this file if running inside Docker.
+# The Dockerfile handles Airflow installation.
+# For local Airflow testing only:
+# apache-airflow==2.7.0
+
+# ── NOTE on install order ─────────────────────────────────────────────────────
+# Always install in this order to avoid conflicts:
+#   pip install pysqlite3-binary==0.5.2
+#   pip install chromadb==0.4.15
+#   pip install -r requirements.txt

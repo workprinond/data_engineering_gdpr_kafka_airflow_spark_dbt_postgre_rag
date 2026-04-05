@@ -1,0 +1,13 @@
+gdpr_pipeline/v/
+__pycache__/
+*.pyc
+
+# Virtual environment - CRITICAL
+gdpr_pipeline/v/
+v/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc

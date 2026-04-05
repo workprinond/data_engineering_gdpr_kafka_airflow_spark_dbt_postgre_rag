@@ -1,0 +1,159 @@
+x-airflow-common: &airflow-common
+  build: .
+  image: custom-airflow:2.7.0
+  depends_on:
+    airflow-postgres:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+  environment: &airflow-env
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__CORE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@airflow-postgres/airflow
+    # --- ADD THIS LINE TO FIX 403 ERROR ---
+    AIRFLOW__WEBSERVER__SECRET_KEY: 'gdpr_pipeline_secret_key'
+    AIRFLOW__CORE__FERNET_KEY: ""
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+
+    # --- ADD THESE 3 LINES HERE ---
+    AIRFLOW__LOGGING__REMOTE_LOGGING: "False"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "True"
+    AIRFLOW__LOGGING__BASE_LOG_FOLDER: /opt/airflow/logs
+    
+    KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    KAFKA_TOPIC: gdpr-cases
+    POSTGRES_HOST: gdpr-postgres
+    POSTGRES_PORT: 5432
+    POSTGRES_DB: gdpr
+    POSTGRES_USER: gdpr_user
+    POSTGRES_PASSWORD: gdpr_pass
+    CHROMA_PATH: /opt/airflow/output/chroma_db
+    JAVA_HOME: /usr/lib/jvm/default-java
+  volumes: &airflow-vols
+    - ./dags:/opt/airflow/dags
+    - ./scripts:/opt/airflow/scripts
+    - ./data:/opt/airflow/data
+    - ./output:/opt/airflow/output
+    - ./dbt_gdpr:/opt/airflow/dbt_gdpr
+    # --- ADD THIS LINE TO SHARE LOGS ---
+    - ./logs:/opt/airflow/logs
+
+services:
+
+  # ── Zookeeper ───────────────────────────────────────────────────────────────
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.5.0
+    container_name: gdpr-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo ruok | nc localhost 2181"]
+      interval: 10s
+      retries: 5
+
+  # ── Kafka ────────────────────────────────────────────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:7.5.0
+    container_name: gdpr-kafka
+    depends_on:
+      zookeeper:
+        condition: service_healthy
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    healthcheck:
+      test: ["CMD", "kafka-topics", "--bootstrap-server", "localhost:9092", "--list"]
+      interval: 15s
+      retries: 10
+
+  # ── Postgres: GDPR data ──────────────────────────────────────────────────────
+  gdpr-postgres:
+    image: postgres:15
+    container_name: gdpr-postgres
+    environment:
+      POSTGRES_USER: gdpr_user
+      POSTGRES_PASSWORD: gdpr_pass
+      POSTGRES_DB: gdpr
+    volumes:
+      - gdpr_postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gdpr_user", "-d", "gdpr"]
+      interval: 5s
+      retries: 5
+
+  # ── Postgres: Airflow metadata ───────────────────────────────────────────────
+  airflow-postgres:
+    image: postgres:15
+    container_name: airflow-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 5
+
+  # ── Airflow: init (Cleaned Syntax) ──────────────────────────────────────────
+  airflow-init:
+    <<: *airflow-common
+    container_name: airflow-init
+    volumes: *airflow-vols
+    command: >
+      bash -c "airflow db init && 
+      airflow users create --username airflow --password airflow --firstname Admin --lastname User --role Admin --email admin@gdpr.local"
+    restart: "no"
+
+  # ── Airflow: Webserver ───────────────────────────────────────────────────────
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: gdpr-airflow-webserver
+    volumes: *airflow-vols
+    ports:
+      - "8081:8080"
+    command: webserver
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 30s
+      retries: 5
+
+  # ── Airflow: Scheduler (Now handles task execution too) ─────────────────────
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: gdpr-airflow-scheduler
+    volumes: *airflow-vols
+    command: scheduler
+
+  # ── FastAPI ──────────────────────────────────────────────────────────────────
+  fastapi:
+    build:
+      context: .
+      dockerfile: Dockerfile.fastapi
+    container_name: gdpr-fastapi
+    depends_on:
+      gdpr-postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://gdpr_user:gdpr_pass@gdpr-postgres:5432/gdpr
+      CHROMA_PATH: /app/output/chroma_db
+    volumes:
+      - ./output:/app/output
+      - ./fastapi_app:/app/fastapi_app
+    ports:
+      - "8000:8000"
+    command: uvicorn fastapi_app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  gdpr_postgres_data:
+  airflow_postgres_data:

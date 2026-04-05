@@ -1,0 +1,22 @@
+# Data & output
+data/final.csv
+output/
+logs/
+
+# Python
+venv/
+__pycache__/
+*.pyc
+*.pyo
+.env
+
+# dbt
+dbt_gdpr/target/
+dbt_gdpr/dbt_packages/
+
+# Docker
+.docker/
+
+# OS
+.DS_Store
+Thumbs.db
